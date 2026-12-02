@@ -1,0 +1,406 @@
+// Project:     UniBench
+// Author:      Masked Avus
+// Version:     1.0.0
+// License:     MIT (see LICENSE.md)
+
+#pragma once
+
+#include <string>
+#include <vector>
+#include <map>
+#include <chrono>
+#include <stdexcept>
+#include <utility>
+#include <iostream>
+
+namespace unibench {
+
+using Benchmark_Function = void(*)();
+using Duration = long long;
+using Counter_Type = unsigned long long;
+
+class Timer final {
+public:
+    using Clock = std::chrono::high_resolution_clock;
+    using Time_Point = std::chrono::time_point<Clock>;
+
+    enum class Measurement {
+        Seconds,
+        Milliseconds,
+        Microseconds,
+        Nanoseconds
+    };
+
+    Timer() :
+        m_start_point { Clock::now() } { }
+
+    Timer(Measurement measurement) :
+        m_start_point { Clock::now() },
+        m_measurement { measurement} { }
+
+    ~Timer() {
+        stop();
+    }
+
+    Time_Point get_start_point() const {
+        return m_start_point;
+    }
+
+    Time_Point get_end_point() const {
+        return (m_is_running) ? Clock::now() : m_end_point;
+    }
+
+    void set_measurement(Measurement measurement) {
+        m_measurement = measurement;
+    }
+
+    Duration get_elapsed_time() const {
+        switch (m_measurement) {
+        case Measurement::Seconds:          return calculate_duration<std::chrono::seconds>();
+        case Measurement::Milliseconds:     return calculate_duration<std::chrono::milliseconds>();
+        case Measurement::Microseconds:     return calculate_duration<std::chrono::microseconds>();
+        case Measurement::Nanoseconds:      return calculate_duration<std::chrono::nanoseconds>();
+        default:    throw std::runtime_error { "Unknown time measurement used!" };
+        }
+    }
+
+    bool is_running() const {
+        return m_is_running;
+    }
+
+    bool is_finished() const {
+        return m_is_running == false;
+    }
+
+    void stop() {
+        if (m_is_running) {
+            m_end_point = Clock::now();
+            m_is_running = false;
+        }
+    }
+
+    void reset() {
+        m_start_point = Clock::now();
+        m_end_point = m_start_point;
+        m_is_running = true;
+    }
+
+private:
+    Time_Point m_start_point {};
+    Time_Point m_end_point {};
+    bool m_is_running { true };
+    Measurement m_measurement { Measurement::Microseconds };
+
+    // This exists so we have just one function for converting Time_Points to duration values.
+    // Only use this with the std::chrono time measurement types.
+    template<typename Measurement>
+    Duration to_duration(const Time_Point& time_point) const {
+        return std::chrono::time_point_cast<Measurement>(time_point)
+            .time_since_epoch()
+            .count();
+    }
+
+    template<typename Measurement>
+    Duration calculate_duration() const {
+        if (m_is_running) {
+            constexpr Duration error { -1 };
+            return error;
+        }
+
+        const Duration end { to_duration<Measurement>(get_end_point()) };
+        const Duration start { to_duration<Measurement>(get_start_point()) };
+
+        return end - start;
+    }
+};
+
+class Timed_Function final {
+public:
+    Timed_Function(Benchmark_Function function) :
+        m_function { function } { }
+
+    Duration operator ()(Timer::Measurement measurement) {
+        Timer timer { measurement };
+        m_timer.reset();
+
+        m_function();
+
+        m_timer.stop();
+        return m_timer.get_elapsed_time();
+    }
+
+private:
+    Timer m_timer {};
+    Benchmark_Function m_function {};
+};
+
+class Benchmark final {
+public:
+    enum class Status {
+        Pending,
+        Done,
+        Error
+    };
+
+    Benchmark(const std::string& subject, Benchmark_Function function) :
+        Benchmark { subject, function, get_default_attempts(), get_default_measurement() } { }
+
+    Benchmark(const std::string& subject, Benchmark_Function function, Counter_Type attempts) :
+        Benchmark { subject, function, attempts, get_default_measurement() } { }
+
+    Benchmark(
+        const std::string& subject,
+        Benchmark_Function function,
+        Counter_Type attempts,
+        Timer::Measurement measurement
+        ) :
+        m_function { function },
+        m_subject { subject },
+        m_max_attempts { attempts },
+        m_measurement { measurement } { }
+    
+    const std::string& get_subject_name() const {
+        return m_subject;
+    }
+
+    Duration get_attempts_run() const {
+        return m_current_attempts;
+    }
+
+    Duration get_target_attempts() const {
+        return m_max_attempts;
+    }
+
+    Duration get_max_elapsed_time() const {
+        return m_max_elapsed_time;
+    }
+
+    Duration get_min_elapsed_time() const {
+        return m_min_elapsed_time;
+    }
+
+    Duration get_average_elapsed_time() const {
+        return m_average_elapsed_time;
+    }
+
+    Status get_status() const {
+        return m_status;
+    }
+    
+    bool operator ()() {
+        reset();
+
+        try {
+            for (; m_current_attempts < m_max_attempts; ++m_current_attempts) {
+                const Duration elapsed_time { m_function(m_measurement) };
+                
+                if (elapsed_time > m_max_elapsed_time) {
+                    m_max_elapsed_time = elapsed_time;
+                }
+                // Not an if else so we take the first iteration into account.
+                if (elapsed_time < m_min_elapsed_time) {
+                    m_min_elapsed_time = elapsed_time;
+                }
+
+                m_combined_elapsed_time += elapsed_time;
+                
+                ++m_current_attempts;
+            }
+
+            m_average_elapsed_time = m_combined_elapsed_time / m_max_attempts;
+
+            m_status = Status::Done;
+            return true;
+        }
+        catch (...) {
+            reset();
+            m_status = Status::Error;
+            return false;
+        }
+    }
+    
+private:
+    Timed_Function m_function;
+    std::string m_subject {};
+    Counter_Type m_max_attempts {};
+    Counter_Type m_current_attempts {};
+    Duration m_max_elapsed_time {};
+    Duration m_min_elapsed_time {};
+    Duration m_average_elapsed_time {};
+    Duration m_combined_elapsed_time {};
+    Timer::Measurement m_measurement {};
+    Status m_status { Status::Pending };
+    
+    void reset() {
+        m_current_attempts = 0;
+        m_max_elapsed_time = 0;
+        m_min_elapsed_time = 0;
+        m_average_elapsed_time = 0;
+        m_combined_elapsed_time = 0;
+        m_status = Status::Pending;
+    }
+
+    inline static constexpr Counter_Type get_default_attempts() { return 10000; }
+    inline static constexpr Timer::Measurement get_default_measurement() {
+        return Timer::Measurement::Microseconds;
+    }
+};
+
+class Group final {
+public:
+    using Iterator = std::vector<Benchmark>::iterator;
+    using Const_Iterator = std::vector<Benchmark>::const_iterator;
+
+    Group(const std::string& name) :
+        m_name { name } { }
+    
+    const std::string& get_name() const {
+        return m_name;
+    }
+    
+    Group& add(Benchmark&& benchmark) {
+        m_benchmarks.emplace_back(std::move(benchmark));
+
+        return *this;
+    }
+
+    void run() {
+        for (Benchmark& benchmark : m_benchmarks) {
+            benchmark();
+        }
+    }
+
+    Iterator begin() { return m_benchmarks.begin(); }
+    Iterator end() { return m_benchmarks.end(); }
+
+    Const_Iterator begin() const { return m_benchmarks.begin(); }
+    Const_Iterator end() const { return m_benchmarks.end(); }
+
+    Const_Iterator cbegin() const { return m_benchmarks.cbegin(); }
+    Const_Iterator cend() const { return m_benchmarks.cend(); }
+
+private:
+    std::string m_name {};
+    std::vector<Benchmark> m_benchmarks {};
+};
+
+class Output final {
+public:
+    void print(const Group& benchmark_group) {
+        print_solid_separator();
+
+        (*m_output) << benchmark_group.get_name() << ' ';
+        print_separators(m_group_name_padding_length);
+
+        for (auto& benchmark : benchmark_group) {
+            print(benchmark);
+        }
+    }
+
+    void print_solid_separator() {
+        print_separators(m_group_solid_separator_length);
+    }
+
+    void set_group_name_length(const Group& group) {
+        const std::size_t name_length { group.get_name().length() };
+
+        if (name_length > m_group_name_max_length) {
+            m_group_name_max_length = name_length;
+
+            // "+1" for the separating space.
+            m_group_name_display_length = m_group_name_max_length + 1;
+
+            m_group_solid_separator_length =
+                (m_group_name_display_length >= get_min_solid_separators())
+                ? (m_group_name_display_length + get_overflow_solid_separators())
+                : get_min_solid_separators();
+
+            m_group_name_padding_length = m_group_solid_separator_length - m_group_name_display_length;
+        }
+    }
+
+private:
+    std::ostream* m_output { &std::cout };
+    std::size_t m_group_name_max_length {};
+    std::size_t m_group_name_display_length {};
+    std::size_t m_group_solid_separator_length {};
+    std::size_t m_group_name_padding_length {};
+
+    inline static constexpr std::size_t get_min_solid_separators() { return 40; }
+    inline static constexpr std::size_t get_overflow_solid_separators() { return 10; }
+    inline static constexpr char get_separator_char() { return '-'; }
+
+    void print_separators(std::size_t count) {
+        for (std::size_t i {}; i < count; ++i) {
+            (*m_output) << get_separator_char();
+        }
+    }
+
+    void print(const Benchmark& benchmark) {
+        const Benchmark::Status status { benchmark.get_status() };
+
+        if (status == Benchmark::Status::Pending) {
+            (*m_output)
+                << "| Subject:       " << benchmark.get_subject_name() << '\n'
+                << "|   Error:       Benchmark not run\n";
+        }
+        else if (status == Benchmark::Status::Error) {
+            (*m_output)
+                << "| Subject:       " << benchmark.get_subject_name() << '\n'
+                << "|   Error:       Exception thrown (benchmark cancelled)\n"
+                << "|   Iterations:  " << benchmark.get_attempts_run() << " / " << benchmark.get_target_attempts() << '\n';
+        }
+        else {
+            (*m_output)
+                << "| Subject:       " << benchmark.get_subject_name() << '\n'
+                << "|   Iterations:  " << benchmark.get_attempts_run() << '\n'
+                << "|   Average:     " << benchmark.get_average_elapsed_time() << '\n'
+                << "|   Minimum:     " << benchmark.get_min_elapsed_time() << '\n'
+                << "|   Maximum:     " << benchmark.get_max_elapsed_time() << '\n';
+        }
+    }
+};
+
+class Runner final {
+public:
+    Runner() = default;
+
+    void add(Benchmark&& benchmark) {
+        m_ungrouped_group.add(std::move(benchmark));
+    }
+
+    void add(Group&& group) {
+        m_output.set_group_name_length(group);
+
+        if (group.get_name().empty()) {
+            for (Benchmark& benchmark : group) {
+                add(std::move(benchmark));
+            }
+        }
+        else {
+            m_benchmark_groups.emplace(group.get_name(), std::move(group));
+        }
+    }
+
+    void run() {
+        m_ungrouped_group.run();
+        m_output.print(m_ungrouped_group);
+
+        for (auto& pairs : m_benchmark_groups) {
+            Group& benchmark_group { pairs.second };
+
+            benchmark_group.run();
+
+            m_output.print(benchmark_group);
+        }
+
+        m_output.print_solid_separator();
+    }
+
+private:
+    std::map<std::string, Group> m_benchmark_groups {};
+    Group m_ungrouped_group { "" };
+    Output m_output {};
+};
+
+}
