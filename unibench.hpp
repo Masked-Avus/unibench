@@ -101,16 +101,15 @@ public:
 
     Duration operator ()(Timer::Measurement measurement) {
         Timer timer { measurement };
-        m_timer.reset();
+        timer.reset();
 
         m_function();
 
-        m_timer.stop();
-        return m_timer.get_elapsed_time();
+        timer.stop();
+        return timer.get_elapsed_time();
     }
 
 private:
-    Timer m_timer {};
     Benchmark_Function m_function {};
 };
 
