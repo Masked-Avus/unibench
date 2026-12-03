@@ -95,24 +95,6 @@ private:
     }
 };
 
-class Timed_Function final {
-public:
-    Timed_Function(Benchmark_Function function) : m_function { function } { }
-
-    Duration operator ()(Timer::Measurement measurement) {
-        Timer timer { measurement };
-        timer.reset();
-
-        m_function();
-
-        timer.stop();
-        return timer.get_elapsed_time();
-    }
-
-private:
-    Benchmark_Function m_function {};
-};
-
 class Benchmark final {
 public:
     enum class Status {
@@ -159,7 +141,7 @@ public:
 
         try {
             for (Counter_Type i { m_current_attempts }; i < m_max_attempts; ++i) {
-                const Duration elapsed_time { m_function(m_measurement) };
+                Duration elapsed_time { run_function() };
                 
                 if (elapsed_time > m_max_elapsed_time) {
                     m_max_elapsed_time = elapsed_time;
@@ -192,7 +174,7 @@ public:
     }
     
 private:
-    Timed_Function m_function;
+    Benchmark_Function m_function;
     std::string m_subject {};
     Counter_Type m_max_attempts {};
     Counter_Type m_current_attempts {};
@@ -210,6 +192,16 @@ private:
         m_average_elapsed_time = 0;
         m_combined_elapsed_time = 0;
         m_status = Status::Pending;
+    }
+
+    Duration run_function() {
+        Timer timer { m_measurement };
+        timer.reset();
+
+        m_function();
+
+        timer.stop();
+        return timer.get_elapsed_time();
     }
 
     inline static constexpr Counter_Type get_default_attempts() { return 10000; }
