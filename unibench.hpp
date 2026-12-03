@@ -258,11 +258,16 @@ private:
 
 class Output final {
 public:
+    Output() = default;
+    Output(std::ostream* output_stream) : m_output_stream { output_stream } { }
+
+    void set_output_stream(std::ostream* output_stream) { m_output_stream = output_stream; }
+
     void print(const Group& benchmark_group) {
         print_separators();
 
         if (!benchmark_group.get_name().empty()) {
-            (*m_output) << benchmark_group.get_name() << '\n';
+            (*m_output_stream) << benchmark_group.get_name() << '\n';
         }
 
         for (auto& benchmark : benchmark_group) {
@@ -275,14 +280,14 @@ public:
         constexpr char separator { '-' };
 
         for (std::size_t i {}; i < count; ++i) {
-            (*m_output) << separator;
+            (*m_output_stream) << separator;
         }
 
-        (*m_output) << '\n';
+        (*m_output_stream) << '\n';
     }
 
 private:
-    std::ostream* m_output { &std::cout };
+    std::ostream* m_output_stream { &std::cout };
 
     static const char* get_measurement_name(Timer::Measurement measurement) {
         switch (measurement) {
@@ -299,18 +304,18 @@ private:
         const char* measurement { get_measurement_name(benchmark.get_measurement()) };
 
         if (status == Benchmark::Status::Pending) {
-            (*m_output)
+            (*m_output_stream)
                 << "| " << benchmark.get_subject_name() << '\n'
                 << "|   Error:       Benchmark not run\n";
         }
         else if (status == Benchmark::Status::Error) {
-            (*m_output)
+            (*m_output_stream)
                 << "| " << benchmark.get_subject_name() << '\n'
                 << "|   Error:       Exception thrown (benchmark cancelled)\n"
                 << "|   Iterations:  " << benchmark.get_attempts_run() << " / " << benchmark.get_target_attempts() << '\n';
         }
         else {
-            (*m_output)
+            (*m_output_stream)
                 << "| " << benchmark.get_subject_name() << '\n'
                 << "|   Iterations:  " << benchmark.get_attempts_run() << ' ' << measurement << '\n'
                 << "|   Average:     " << benchmark.get_average_elapsed_time() << ' ' << measurement << '\n'
@@ -322,12 +327,20 @@ private:
 
 class Runner final {
 public:
-    Runner add(Benchmark&& benchmark) {
+    Runner() = default;
+    Runner(std::ostream* output_stream) : m_output { output_stream } { }
+
+    Runner& set_output(std::ostream* output_stream) {
+        m_output.set_output_stream(output_stream);
+        return *this;
+    }
+
+    Runner& add(Benchmark&& benchmark) {
         m_ungrouped_group.add(std::move(benchmark));
         return *this;
     }
 
-    Runner add(Group&& group) {
+    Runner& add(Group&& group) {
         if (group.get_name().empty()) {
             for (Benchmark& benchmark : group) {
                 add(std::move(benchmark));

@@ -4,6 +4,8 @@
 #include <vector>
 #include <list>
 #include <exception>
+#include <iostream>
+#include <fstream>
 
 static constexpr int g_concat_iterations { 100000 };
 static constexpr int g_sum_iterations { 100000 };
@@ -93,8 +95,8 @@ static unibench::Group get_test_group() {
         .add({ "build_collection_efficient", build_collection_efficient, 2, measurement });
 }
 
-int main() {
-    unibench::Runner benchmarks {};
+static void console_output() {
+    unibench::Runner benchmarks { &std::cout };
 
     benchmarks
         .add(unibench::Benchmark { "string_concat_inefficient", string_concat_inefficient, 2 })
@@ -102,6 +104,22 @@ int main() {
         .add(unibench::Benchmark { "bad_function", bad_function })
         .add(get_test_group())
         .run();
+}
 
+static void file_output() {
+    std::ofstream output_file { "benchmark.txt" };
+    unibench::Runner benchmarks { &output_file };
+
+    benchmarks
+        .add(unibench::Benchmark { "string_concat_inefficient", string_concat_inefficient, 2 })
+        .add(unibench::Benchmark { "string_concat_efficient", string_concat_efficient, 2 })
+        .add(unibench::Benchmark { "bad_function", bad_function })
+        .add(get_test_group())
+        .run();
+}
+
+int main() {
+    console_output();
+    file_output();
     return 0;
 }
