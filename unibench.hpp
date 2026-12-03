@@ -31,28 +31,14 @@ public:
         Nanoseconds
     };
 
-    Timer() :
-        m_start_point { Clock::now() } { }
+    Timer() : m_start_point { Clock::now() } { }
+    Timer(Measurement measurement) : m_start_point { Clock::now() }, m_measurement { measurement} { }
 
-    Timer(Measurement measurement) :
-        m_start_point { Clock::now() },
-        m_measurement { measurement} { }
+    ~Timer() { stop(); }
 
-    ~Timer() {
-        stop();
-    }
-
-    Time_Point get_start_point() const {
-        return m_start_point;
-    }
-
-    Time_Point get_end_point() const {
-        return (m_is_running) ? Clock::now() : m_end_point;
-    }
-
-    void set_measurement(Measurement measurement) {
-        m_measurement = measurement;
-    }
+    Time_Point get_start_point() const { return m_start_point; }
+    Time_Point get_end_point() const { return (m_is_running) ? Clock::now() : m_end_point; }
+    void set_measurement(Measurement measurement) { m_measurement = measurement; }
 
     Duration get_elapsed_time() const {
         switch (m_measurement) {
@@ -64,13 +50,8 @@ public:
         }
     }
 
-    bool is_running() const {
-        return m_is_running;
-    }
-
-    bool is_finished() const {
-        return m_is_running == false;
-    }
+    bool is_running() const { return m_is_running; }
+    bool is_finished() const { return m_is_running == false; }
 
     void stop() {
         if (m_is_running) {
@@ -116,8 +97,7 @@ private:
 
 class Timed_Function final {
 public:
-    Timed_Function(Benchmark_Function function) :
-        m_function { function } { }
+    Timed_Function(Benchmark_Function function) : m_function { function } { }
 
     Duration operator ()(Timer::Measurement measurement) {
         Timer timer { measurement };
@@ -159,46 +139,27 @@ public:
         m_max_attempts { attempts },
         m_measurement { measurement } { }
     
-    const std::string& get_subject_name() const {
-        return m_subject;
-    }
-
-    Duration get_attempts_run() const {
-        return m_current_attempts;
-    }
-
-    Duration get_target_attempts() const {
-        return m_max_attempts;
-    }
-
-    Duration get_max_elapsed_time() const {
-        return m_max_elapsed_time;
-    }
-
-    Duration get_min_elapsed_time() const {
-        return m_min_elapsed_time;
-    }
-
-    Duration get_average_elapsed_time() const {
-        return m_average_elapsed_time;
-    }
-
-    Status get_status() const {
-        return m_status;
-    }
+    const std::string& get_subject_name() const { return m_subject; }
+    Duration get_attempts_run() const { return m_current_attempts; }
+    Duration get_target_attempts() const { return m_max_attempts; }
+    Duration get_max_elapsed_time() const { return m_max_elapsed_time; }
+    Duration get_min_elapsed_time() const { return m_min_elapsed_time; }
+    Duration get_average_elapsed_time() const { return m_average_elapsed_time; }
+    Status get_status() const { return m_status; }
+    Timer::Measurement get_measurement() const { return m_measurement; }
     
-    bool operator ()() {
+    Status operator ()() {
         reset();
 
         try {
-            for (; m_current_attempts < m_max_attempts; ++m_current_attempts) {
+            for (Counter_Type i { m_current_attempts }; i < m_max_attempts; ++i) {
                 const Duration elapsed_time { m_function(m_measurement) };
                 
                 if (elapsed_time > m_max_elapsed_time) {
                     m_max_elapsed_time = elapsed_time;
                 }
                 // Not an if else so we take the first iteration into account.
-                if (elapsed_time < m_min_elapsed_time) {
+                if ((elapsed_time < m_min_elapsed_time) || (m_min_elapsed_time == 0)) {
                     m_min_elapsed_time = elapsed_time;
                 }
 
@@ -206,17 +167,22 @@ public:
                 
                 ++m_current_attempts;
             }
-
-            m_average_elapsed_time = m_combined_elapsed_time / m_max_attempts;
-
-            m_status = Status::Done;
-            return true;
         }
         catch (...) {
-            reset();
             m_status = Status::Error;
-            return false;
+            return m_status;
         }
+
+        if (m_max_attempts == 0) {
+            throw std::runtime_error {
+                "Attempted to divide by the number of max attempts, but the number of max attempts is 0."
+            };
+        }
+
+        m_average_elapsed_time = m_combined_elapsed_time / m_max_attempts;
+        m_status = Status::Done;
+
+        return m_status;
     }
     
 private:
@@ -251,12 +217,9 @@ public:
     using Iterator = std::vector<Benchmark>::iterator;
     using Const_Iterator = std::vector<Benchmark>::const_iterator;
 
-    Group(const std::string& name) :
-        m_name { name } { }
+    Group(const std::string& name) : m_name { name } { }
     
-    const std::string& get_name() const {
-        return m_name;
-    }
+    const std::string& get_name() const { return m_name; }
     
     Group& add(Benchmark&& benchmark) {
         m_benchmarks.emplace_back(std::move(benchmark));
@@ -266,7 +229,9 @@ public:
 
     void run() {
         for (Benchmark& benchmark : m_benchmarks) {
-            benchmark();
+            if (benchmark() != Benchmark::Status::Done) {
+                return;
+            }
         }
     }
 
@@ -287,57 +252,44 @@ private:
 class Output final {
 public:
     void print(const Group& benchmark_group) {
-        print_solid_separator();
+        print_separators();
 
-        (*m_output) << benchmark_group.get_name() << ' ';
-        print_separators(m_group_name_padding_length);
+        if (!benchmark_group.get_name().empty()) {
+            (*m_output) << benchmark_group.get_name() << '\n';
+        }
 
         for (auto& benchmark : benchmark_group) {
             print(benchmark);
         }
     }
 
-    void print_solid_separator() {
-        print_separators(m_group_solid_separator_length);
-    }
+    void print_separators() {
+        constexpr std::size_t count { 50 };
+        constexpr char separator { '-' };
 
-    void set_group_name_length(const Group& group) {
-        const std::size_t name_length { group.get_name().length() };
-
-        if (name_length > m_group_name_max_length) {
-            m_group_name_max_length = name_length;
-
-            // "+1" for the separating space.
-            m_group_name_display_length = m_group_name_max_length + 1;
-
-            m_group_solid_separator_length =
-                (m_group_name_display_length >= get_min_solid_separators())
-                ? (m_group_name_display_length + get_overflow_solid_separators())
-                : get_min_solid_separators();
-
-            m_group_name_padding_length = m_group_solid_separator_length - m_group_name_display_length;
+        for (std::size_t i {}; i < count; ++i) {
+            (*m_output) << separator;
         }
+
+        (*m_output) << '\n';
     }
 
 private:
     std::ostream* m_output { &std::cout };
-    std::size_t m_group_name_max_length {};
-    std::size_t m_group_name_display_length {};
-    std::size_t m_group_solid_separator_length {};
-    std::size_t m_group_name_padding_length {};
 
-    inline static constexpr std::size_t get_min_solid_separators() { return 40; }
-    inline static constexpr std::size_t get_overflow_solid_separators() { return 10; }
-    inline static constexpr char get_separator_char() { return '-'; }
-
-    void print_separators(std::size_t count) {
-        for (std::size_t i {}; i < count; ++i) {
-            (*m_output) << get_separator_char();
+    static const char* get_measurement_name(Timer::Measurement measurement) {
+        switch (measurement) {
+        case Timer::Measurement::Seconds:       return "seconds";
+        case Timer::Measurement::Milliseconds:  return "milliseconds";
+        case Timer::Measurement::Microseconds:  return "microseconds";
+        case Timer::Measurement::Nanoseconds:   return "nanoseconds";
+        default:    throw std::runtime_error { "Unknown time measurement!" };
         }
     }
 
     void print(const Benchmark& benchmark) {
         const Benchmark::Status status { benchmark.get_status() };
+        const char* measurement { get_measurement_name(benchmark.get_measurement()) };
 
         if (status == Benchmark::Status::Pending) {
             (*m_output)
@@ -352,26 +304,23 @@ private:
         }
         else {
             (*m_output)
-                << "| Subject:       " << benchmark.get_subject_name() << '\n'
-                << "|   Iterations:  " << benchmark.get_attempts_run() << '\n'
-                << "|   Average:     " << benchmark.get_average_elapsed_time() << '\n'
-                << "|   Minimum:     " << benchmark.get_min_elapsed_time() << '\n'
-                << "|   Maximum:     " << benchmark.get_max_elapsed_time() << '\n';
+                << "| Subject:       " << benchmark.get_subject_name() << ' ' << measurement << '\n'
+                << "|   Iterations:  " << benchmark.get_attempts_run() << ' ' << measurement << '\n'
+                << "|   Average:     " << benchmark.get_average_elapsed_time() << ' ' << measurement << '\n'
+                << "|   Minimum:     " << benchmark.get_min_elapsed_time() << ' ' << measurement << '\n'
+                << "|   Maximum:     " << benchmark.get_max_elapsed_time() << ' ' << measurement << '\n';
         }
     }
 };
 
 class Runner final {
 public:
-    Runner() = default;
-
-    void add(Benchmark&& benchmark) {
+    Runner add(Benchmark&& benchmark) {
         m_ungrouped_group.add(std::move(benchmark));
+        return *this;
     }
 
-    void add(Group&& group) {
-        m_output.set_group_name_length(group);
-
+    Runner add(Group&& group) {
         if (group.get_name().empty()) {
             for (Benchmark& benchmark : group) {
                 add(std::move(benchmark));
@@ -380,6 +329,8 @@ public:
         else {
             m_benchmark_groups.emplace(group.get_name(), std::move(group));
         }
+
+        return *this;
     }
 
     void run() {
@@ -394,7 +345,7 @@ public:
             m_output.print(benchmark_group);
         }
 
-        m_output.print_solid_separator();
+        m_output.print_separators();
     }
 
 private:

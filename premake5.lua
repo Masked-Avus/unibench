@@ -25,14 +25,7 @@ workspace "unibench"
         warnings "Extra"
         fatalwarnings "All"
 
-        files {
-            "tests/**.hpp",
-            "tests/**.cpp"
-        }
-        includedirs {
-            "./",
-            "tests/"
-        }
+        files "tests.cpp"
 
         filter "configurations:debug"
             symbols "On"
@@ -42,37 +35,3 @@ workspace "unibench"
 
         filter "configurations:release"
             optimize "On"
-
---[[
-    project "unibench-benchmarks"
-        kind "ConsoleApp"
-
-        language "C++"
-        cppdialect "C++11"
-
-        location ("build/%{prj.name}/" .. _ACTION)
-        objdir "obj/"
-        targetname "%{prj.name}"
-        targetdir "bin/%{prj.name}/%{cfg.buildcfg}"
-
-        warnings "Extra"
-        fatalwarnings "All"
-
-        files {
-            "bench/**.hpp",
-            "bench/**.cpp"
-        }
-        includedirs {
-            "./",
-            "bench/"
-        }
-
-        filter "configurations:debug"
-            symbols "On"
-        
-        filter { "action:gmake*", "configurations:debug" }
-            buildoptions "-ggdb"
-
-        filter "configurations:release"
-            optimize "On"
-]]
