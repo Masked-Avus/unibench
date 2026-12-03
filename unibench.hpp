@@ -131,6 +131,13 @@ public:
     Benchmark(
         const std::string& subject,
         Benchmark_Function function,
+        Timer::Measurement measurement
+        ) :
+        Benchmark { subject, function, get_default_attempts(), measurement } { }
+
+    Benchmark(
+        const std::string& subject,
+        Benchmark_Function function,
         Counter_Type attempts,
         Timer::Measurement measurement
         ) :
@@ -293,18 +300,18 @@ private:
 
         if (status == Benchmark::Status::Pending) {
             (*m_output)
-                << "| Subject:       " << benchmark.get_subject_name() << '\n'
+                << "| " << benchmark.get_subject_name() << '\n'
                 << "|   Error:       Benchmark not run\n";
         }
         else if (status == Benchmark::Status::Error) {
             (*m_output)
-                << "| Subject:       " << benchmark.get_subject_name() << '\n'
+                << "| " << benchmark.get_subject_name() << '\n'
                 << "|   Error:       Exception thrown (benchmark cancelled)\n"
                 << "|   Iterations:  " << benchmark.get_attempts_run() << " / " << benchmark.get_target_attempts() << '\n';
         }
         else {
             (*m_output)
-                << "| Subject:       " << benchmark.get_subject_name() << ' ' << measurement << '\n'
+                << "| " << benchmark.get_subject_name() << '\n'
                 << "|   Iterations:  " << benchmark.get_attempts_run() << ' ' << measurement << '\n'
                 << "|   Average:     " << benchmark.get_average_elapsed_time() << ' ' << measurement << '\n'
                 << "|   Minimum:     " << benchmark.get_min_elapsed_time() << ' ' << measurement << '\n'
