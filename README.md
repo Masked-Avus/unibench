@@ -12,7 +12,7 @@ UniBench is compatible with C++11 and above.
 For quick reference, here is the basic flow of how to use UniBench:
 1. Instantiate a `unibench::Runner`.
 2. Provide the `Runner` with `Benchmark` objects that be organized into `Group`s.
-3. Run the `Runner`.
+3. Start the `Runner` with the `run` method.
 
 ### Standalone Benchmarks
 
@@ -49,9 +49,11 @@ static void string_concat_efficient() {
 int main() {
     unibench::Runner runner {};
 
+    constexpr Timer::Measurement nanoseconds { Timer::Measurement::Nanoseconds };
+
     runner
-        .add({ "string_concat_inefficient", string_concat_inefficient, 10 })
-        .add({ "string_concat_efficient", string_concat_efficient, 10 });
+        .add({ "string_concat_inefficient", string_concat_inefficient, 10, nanoseconds })
+        .add({ "string_concat_efficient", string_concat_efficient, 10, nanoseconds });
 
     return 0;
 }
